@@ -122,7 +122,13 @@ const PhotoFrameMesh: React.FC<{
     interactionRef: React.MutableRefObject<InteractionState>;
 }> = ({ item, index, mixFactor, texture, signatureTexture, interactionRef }) => {
     const groupRef = useRef<THREE.Group>(null);
-    const innerRef = useRef<THREE.Group>(null); 
+    const innerRef = useRef<THREE.Group>(null);
+    
+    // Mesh Refs for RenderOrder
+    const meshFrame = useRef<THREE.Mesh>(null);
+    const meshPhoto = useRef<THREE.Mesh>(null);
+    const meshText = useRef<THREE.Mesh>(null);
+
     const photoMatRef = useRef<THREE.MeshStandardMaterial>(null);
     const frameMatRef = useRef<THREE.MeshStandardMaterial>(null);
     
@@ -179,7 +185,7 @@ const PhotoFrameMesh: React.FC<{
         zoomProgressRef.current = THREE.MathUtils.lerp(
             zoomProgressRef.current, 
             targetZoom, 
-            delta * 8
+            delta * 12
         );
         const zoomT = zoomProgressRef.current;
 
@@ -203,8 +209,8 @@ const PhotoFrameMesh: React.FC<{
         // ZOOM PHYSICS
         if (zoomT > 0.001) {
             // Target Position: Locked to Camera Front
-            // Z = 2.5 units in front of camera (closer to avoid clipping and feel held)
-            const dist = 2.5;
+            // Z = 2.0 units in front of camera (closer to avoid clipping and feel held)
+            const dist = 2.0;
             const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
             const targetWorldPos = camera.position.clone().add(camDir.multiplyScalar(dist)); 
             
@@ -264,21 +270,28 @@ const PhotoFrameMesh: React.FC<{
         groupRef.current.position.copy(vecPos);
         groupRef.current.scale.copy(vecScale);
 
-        // 6. Material Effects
-        if (groupRef.current) {
-            // Ensure zoomed item is always on top
-            groupRef.current.renderOrder = isZoomed ? 1000 : 0;
-        }
+        // 6. Render Order & Material Effects
+        
+        // FORCE RENDER ORDER ON TOP when zooming
+        // We set it on the specific meshes, not just group
+        const isZoomedHigh = zoomT > 0.1;
+        const renderOrder = isZoomedHigh ? 9999 : 0;
+        
+        if (meshFrame.current) meshFrame.current.renderOrder = renderOrder;
+        if (meshPhoto.current) meshPhoto.current.renderOrder = renderOrder;
+        if (meshText.current) meshText.current.renderOrder = renderOrder;
 
         if (photoMatRef.current && frameMatRef.current) {
              const zoomGlow = zoomT * 0.8;
              photoMatRef.current.emissiveIntensity = 0.25 + zoomGlow;
              
-             // Disable Depth Test & Write when zoomed to prevent clipping
-             photoMatRef.current.depthTest = !isZoomed;
-             photoMatRef.current.depthWrite = !isZoomed;
-             frameMatRef.current.depthTest = !isZoomed;
-             frameMatRef.current.depthWrite = !isZoomed;
+             // Disable Depth Test & Write when heavily zoomed to ensure no clipping with snow/foliage
+             const disableDepth = zoomT > 0.2;
+             
+             photoMatRef.current.depthTest = !disableDepth;
+             photoMatRef.current.depthWrite = !disableDepth;
+             frameMatRef.current.depthTest = !disableDepth;
+             frameMatRef.current.depthWrite = !disableDepth;
              
              if (isZoomed) {
                  frameMatRef.current.color.setHex(0xffffff);
@@ -313,8 +326,8 @@ const PhotoFrameMesh: React.FC<{
         }
     };
 
+    // Click serves as a fallback for mouse users
     const handleClick = (e: any) => {
-        // Only allow click logic if in Dispersed mode
         if (currentMixRef.current < 0.3) {
             e.stopPropagation();
             if (interactionRef.current.zoomedIndex === index) {
@@ -328,7 +341,7 @@ const PhotoFrameMesh: React.FC<{
     return (
         <group ref={groupRef}>
             <group ref={innerRef} onClick={handleClick} onPointerOver={handlePointerOver} onPointerOut={handlePointerOut}>
-                <mesh> 
+                <mesh ref={meshFrame}> 
                     <boxGeometry args={frameArgs} />
                     <meshStandardMaterial 
                         ref={frameMatRef}
@@ -340,7 +353,7 @@ const PhotoFrameMesh: React.FC<{
                         toneMapped={false} 
                     />
                 </mesh>
-                <mesh position={photoPos}>
+                <mesh ref={meshPhoto} position={photoPos}>
                     <planeGeometry args={photoArgs} />
                     <meshStandardMaterial 
                         ref={photoMatRef}
@@ -355,7 +368,7 @@ const PhotoFrameMesh: React.FC<{
                     />
                 </mesh>
                 {signatureTexture && (
-                    <mesh position={textPos}>
+                    <mesh ref={meshText} position={textPos}>
                         <planeGeometry args={textArgs} />
                         <meshBasicMaterial 
                             map={signatureTexture}
